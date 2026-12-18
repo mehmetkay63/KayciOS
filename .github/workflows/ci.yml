@@ -1,0 +1,49 @@
+name: KayciOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-qemu-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust target
+        run: |
+          rustup target add aarch64-unknown-none
+
+      - name: Install linker and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld qemu-system-arm
+
+      - name: Build kernel
+        run: cargo build --release --target aarch64-unknown-none
+
+      - name: Boot kernel in QEMU
+        shell: bash
+        run: |
+          set +e
+          timeout 8s qemu-system-aarch64 \
+            -machine virt,gic-version=2 \
+            -cpu cortex-a57 \
+            -m 512M \
+            -nographic \
+            -monitor none \
+            -no-reboot \
+            -kernel target/aarch64-unknown-none/release/kaycios \
+            > qemu.log 2>&1
+          status=$?
+          set -e
+          cat qemu.log
+          if [ "$status" -ne 124 ] && [ "$status" -ne 0 ]; then
+            echo "QEMU exited unexpectedly with status $status"
+            exit "$status"
+          fi
+          grep -q "KayciOS: kernel is alive." qemu.log
